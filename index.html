@@ -152,6 +152,19 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    button.pill-scope {
+      font-family: inherit;
+      padding: 4px 10px;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+    }
+    button.pill-scope:hover { transform: translateY(-1px); }
+    button.pill-scope.active-scope {
+      outline: 2px solid #0f172a;
+      outline-offset: 1px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+    }
+    button.pill-scope.dimmed-scope { opacity: 0.55; }
     .scope-daily {
       background: transparent;
       color: #0f172a;
@@ -204,13 +217,13 @@
     <div>
       <div class="brand-title">Sayargyi_Dr Soe Lwin's Global Calendar (2027)</div>
       <div class="brand-sub" id="metaSub">Supabase Live Public View · Loading...</div>
-      <div class="legend">
-        <span class="pill-scope scope-daily">Daily</span>
-        <span class="pill-scope scope-weekly">Weekly</span>
-        <span class="pill-scope scope-monthly">Monthly</span>
-        <span class="pill-scope scope-quarterly">Quarterly</span>
-        <span class="pill-scope scope-yearly">Yearly</span>
-        <span class="pill-scope scope-onetime">One-time</span>
+      <div class="legend" id="scopeLegend" role="group" aria-label="Scope filters">
+        <button type="button" class="pill-scope scope-daily" data-scope="daily">Daily</button>
+        <button type="button" class="pill-scope scope-weekly" data-scope="weekly">Weekly</button>
+        <button type="button" class="pill-scope scope-monthly" data-scope="monthly">Monthly</button>
+        <button type="button" class="pill-scope scope-quarterly" data-scope="quarterly">Quarterly</button>
+        <button type="button" class="pill-scope scope-yearly" data-scope="yearly">Yearly</button>
+        <button type="button" class="pill-scope scope-onetime" data-scope="onetime">One-time</button>
       </div>
       <div class="layer-bar" id="layerBar" aria-label="Visibility layers">
         <span class="layer-label">LAYER:</span>
@@ -224,7 +237,6 @@
       </div>
     </div>
     <div class="controls">
-      <span class="role-badge" id="roleBadge">Role: Public (All)</span>
       <select id="scopeFilter">
         <option value="all">All Scopes</option>
         <option value="daily">Daily</option>
@@ -232,10 +244,9 @@
         <option value="monthly">Monthly</option>
         <option value="quarterly">Quarterly</option>
         <option value="yearly">Yearly</option>
+        <option value="onetime">One-time</option>
       </select>
       <input id="searchInput" type="search" placeholder="Search event..." />
-      <button type="button" class="primary" id="openLoginBtn">Sign In</button>
-      <button type="button" id="signOutBtn" style="display:none;">Sign Out</button>
       <a class="btn-link" href="./admin.html">Admin Login</a>
     </div>
   </header>
@@ -264,21 +275,6 @@
     </aside>
   </main>
 
-  <div class="modal-backdrop" id="loginModal">
-    <div class="modal-card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <h3 style="margin:0; font-size:17px;">Sign In (Team / Sayargyi / Admin)</h3>
-        <button type="button" id="closeLoginBtn">✕</button>
-      </div>
-      <form id="loginForm">
-        <div class="field"><label>Email</label><input type="email" id="loginEmail" required /></div>
-        <div class="field"><label>Password</label><input type="password" id="loginPassword" required /></div>
-        <button type="submit" class="primary" style="width:100%;">Sign In</button>
-        <div id="loginError" class="status-msg"></div>
-      </form>
-    </div>
-  </div>
-
   <script src="./config.js"></script>
   <script type="module">
     import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
@@ -292,8 +288,6 @@
     const { SUPABASE_URL, SUPABASE_ANON_KEY, TIMEZONE } = window.CAL_CONFIG;
     const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    let currentUser = null;
-    let currentRole = "Public"; // Public | Team | Sayargyi | Admin
     let selectedLayer = "All"; // All | Sayargyi | Team
     let allEvents = [];
     let filteredEvents = [];
@@ -311,13 +305,6 @@
       });
     });
 
-    function allowedVisibilitiesForRole(role) {
-      if (role === "Admin") return ["All", "Team", "Sayargyi", "Admin"];
-      if (role === "Sayargyi") return ["All", "Team", "Sayargyi"];
-      if (role === "Team") return ["All", "Team"];
-      return ["All"];
-    }
-
     function fmtDate(y, m, d) {
       return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     }
@@ -327,7 +314,7 @@
     }
     function normalizeScope(ev) {
       const raw = (ev.scope || "").toLowerCase().trim();
-      if (["daily", "weekly", "monthly", "quarterly", "yearly"].includes(raw)) return raw;
+      if (["daily", "weekly", "monthly", "quarterly", "yearly", "onetime"].includes(raw)) return raw;
       const r = (ev.rrule || "").toUpperCase();
       if (r.includes("FREQ=DAILY")) return "daily";
       if (r.includes("FREQ=WEEKLY")) return "weekly";
@@ -379,38 +366,48 @@
     }
 
     function syncLayerPills() {
-      const allowed = allowedVisibilitiesForRole(currentRole);
-      if (!allowed.includes(selectedLayer)) {
-        selectedLayer = "All";
-      }
       document.querySelectorAll("#layerBar .layer-pill").forEach((btn) => {
-        const layer = btn.dataset.layer;
-        const isAllowed = allowed.includes(layer);
-        btn.disabled = !isAllowed;
-        btn.classList.toggle("active", selectedLayer === layer);
-        btn.title = isAllowed ? `Show ${layer}` : `Sign in with ${layer} / Admin role to view`;
+        btn.disabled = false;
+        btn.classList.toggle("active", selectedLayer === btn.dataset.layer);
+      });
+    }
+
+    function syncScopeButtons(activeScope) {
+      document.querySelectorAll("#scopeLegend [data-scope]").forEach((btn) => {
+        const sc = btn.dataset.scope;
+        const isActive = activeScope === sc;
+        btn.classList.toggle("active-scope", isActive);
+        btn.classList.toggle("dimmed-scope", activeScope !== "all" && !isActive);
       });
     }
 
     function applyFilters() {
       syncLayerPills();
       const scope = document.getElementById("scopeFilter").value;
+      syncScopeButtons(scope);
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
-      const allowed = allowedVisibilitiesForRole(currentRole);
 
       filteredEvents = allEvents.filter((ev) => {
-        const vis = ev.visibility || "All";
-        const matchRole = allowed.includes(vis);
-        const matchLayer = selectedLayer === "All" ? true : vis === selectedLayer;
+        const vis = (ev.visibility || "All").trim();
+        let matchLayer = true;
+        if (selectedLayer === "Sayargyi") {
+          matchLayer = vis.toLowerCase() === "sayargyi";
+        } else if (selectedLayer === "Team") {
+          matchLayer = vis.toLowerCase() === "team";
+        } else {
+          // All: show All + Sayargyi + Team (publicly visible layers)
+          matchLayer = ["all", "sayargyi", "team"].includes(vis.toLowerCase());
+        }
         const matchScope = scope === "all" || normalizeScope(ev) === scope;
         const matchQ = !q || (ev.summary || "").toLowerCase().includes(q) || (ev.description || "").toLowerCase().includes(q);
-        return matchRole && matchLayer && matchScope && matchQ;
+        return matchLayer && matchScope && matchQ;
       });
 
-      document.getElementById("visibilityHint").textContent =
-        selectedLayer === "All" ? `Showing: ${allowed.join(" + ")}` : `Showing: ${selectedLayer}`;
+      const layerLabel = selectedLayer === "All" ? "All (Sayargyi + Team)" : selectedLayer;
+      const scopeLabel = scope === "all" ? "" : ` · ${scope.toUpperCase()}`;
+      document.getElementById("visibilityHint").textContent = `Showing: ${layerLabel}${scopeLabel}`;
       document.getElementById("metaSub").textContent =
-        `Supabase Live · ${currentUser ? currentUser.email : "Public"} · Timezone: ${TIMEZONE || "Asia/Yangon"} · ${filteredEvents.length} events`;
+        `Supabase Live Public · Timezone: ${TIMEZONE || "Asia/Yangon"} · ${filteredEvents.length} events`;
 
       renderCalendar();
       renderSelectedDay();
@@ -486,34 +483,13 @@
         : `<div class="brand-sub">No scheduled items for this day.</div>`;
     }
 
-    async function fetchRoleForUser(userId) {
-      const { data, error } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
-      if (error || !data?.role) return "Team";
-      return data.role;
-    }
-
     async function loadEvents() {
-      if (!currentUser) {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/events?visibility=eq.All&order=start_local.asc`, {
-          headers: {
-            apikey: SUPABASE_ANON_KEY,
-            Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-          }
-        });
-        if (!res.ok) {
-          document.getElementById("metaSub").textContent = "Failed to load from Supabase: HTTP " + res.status;
-          allEvents = [];
-        } else {
-          allEvents = await res.json();
-        }
+      const { data, error } = await supabase.from("events").select("*").order("start_local", { ascending: true });
+      if (error) {
+        document.getElementById("metaSub").textContent = "Failed to load from Supabase: " + error.message;
+        allEvents = [];
       } else {
-        const { data, error } = await supabase.from("events").select("*").order("start_local", { ascending: true });
-        if (error) {
-          document.getElementById("metaSub").textContent = "Failed to load from Supabase: " + error.message;
-          allEvents = [];
-        } else {
-          allEvents = data || [];
-        }
+        allEvents = data || [];
       }
       applyFilters();
     }
@@ -521,50 +497,27 @@
     document.getElementById("prevMonthBtn").onclick = () => { currentMonth -= 1; if (currentMonth < 0) { currentMonth = 11; currentYear -= 1; } renderCalendar(); };
     document.getElementById("nextMonthBtn").onclick = () => { currentMonth += 1; if (currentMonth > 11) { currentMonth = 0; currentYear += 1; } renderCalendar(); };
     monthSelect.onchange = () => { const [y, m] = monthSelect.value.split("-").map(Number); currentYear = y; currentMonth = m; renderCalendar(); };
+
     document.querySelectorAll("#layerBar .layer-pill").forEach((btn) => {
       btn.onclick = () => {
-        if (btn.disabled) return;
         selectedLayer = btn.dataset.layer;
         applyFilters();
       };
     });
+
+    document.querySelectorAll("#scopeLegend [data-scope]").forEach((btn) => {
+      btn.onclick = () => {
+        const selectEl = document.getElementById("scopeFilter");
+        const clicked = btn.dataset.scope;
+        selectEl.value = selectEl.value === clicked ? "all" : clicked;
+        applyFilters();
+      };
+    });
+
     document.getElementById("scopeFilter").onchange = applyFilters;
     document.getElementById("searchInput").oninput = applyFilters;
 
-    const modal = document.getElementById("loginModal");
-    document.getElementById("openLoginBtn").onclick = () => { modal.classList.add("open"); };
-    document.getElementById("closeLoginBtn").onclick = () => { modal.classList.remove("open"); };
-    document.getElementById("signOutBtn").onclick = async () => { await supabase.auth.signOut(); };
-
-    document.getElementById("loginForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const email = document.getElementById("loginEmail").value.trim();
-      const password = document.getElementById("loginPassword").value;
-      const errEl = document.getElementById("loginError");
-      errEl.className = "status-msg";
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) {
-        errEl.textContent = error.message;
-        errEl.className = "status-msg err";
-        return;
-      }
-      modal.classList.remove("open");
-    };
-
-    supabase.auth.onAuthStateChange(async (_event, session) => {
-      currentUser = session?.user || null;
-      if (currentUser) {
-        currentRole = await fetchRoleForUser(currentUser.id);
-        document.getElementById("openLoginBtn").style.display = "none";
-        document.getElementById("signOutBtn").style.display = "inline-block";
-      } else {
-        currentRole = "Public";
-        document.getElementById("openLoginBtn").style.display = "inline-block";
-        document.getElementById("signOutBtn").style.display = "none";
-      }
-      document.getElementById("roleBadge").textContent = `Role: ${currentRole}`;
-      await loadEvents();
-    });
+    loadEvents();
   </script>
 </body>
 </html>
