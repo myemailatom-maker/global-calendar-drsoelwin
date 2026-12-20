@@ -73,7 +73,7 @@
 
   <section class="card login-wrap" id="loginCard">
     <h2 style="margin:0 0 6px; font-size:18px;">Admin Sign In</h2>
-    <p class="brand-sub" style="margin:0 0 14px;">Supabase Auth email/password နဲ့ ဝင်ပါ။ Admin ဖြစ်ရင် CRUD လုပ်နိုင်ပြီး Team / Sayargyi ဖြစ်ရင် Read-only ပြပါမယ်။</p>
+    <p class="brand-sub" style="margin:0 0 14px;">Supabase Auth email/password နဲ့ ဝင်ပါ။ Admin account သီးသန့်ဖြစ်ပြီး Team / Sayargyi ဖြစ်ပါက Public Calendar သို့ ပြန်ပို့ပါမယ်။</p>
     <form id="loginForm">
       <div class="field"><label>Email</label><input type="email" id="loginEmail" required placeholder="admin@example.com" /></div>
       <div class="field"><label>Password</label><input type="password" id="loginPassword" required /></div>
@@ -324,12 +324,19 @@
 
     supabase.auth.onAuthStateChange(async (_event, session) => {
       const user = session?.user;
+      if (user) {
+        currentRole = await fetchRoleForUser(user.id);
+        if (currentRole !== "Admin") {
+          alert("Admin role မဟုတ်သဖြင့် Admin Panel သို့ ဝင်ခွင့်မရှိပါ။ Public Calendar သို့ ပြန်ပို့နေပါသည်။");
+          window.location.replace("./index.html");
+          return;
+        }
+      }
       document.getElementById("loginCard").style.display = user ? "none" : "block";
       document.getElementById("adminWorkspace").style.display = user ? "grid" : "none";
       document.getElementById("logoutBtn").style.display = user ? "inline-block" : "none";
       document.getElementById("userLabel").textContent = user ? `Signed in: ${user.email}` : "Not signed in";
       if (user) {
-        currentRole = await fetchRoleForUser(user.id);
         applyRoleUI();
         await loadEvents();
       }
